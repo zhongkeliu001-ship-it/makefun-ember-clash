@@ -16,14 +16,25 @@ Serve it locally and open http://localhost:8080:
 node serve.ts
 ```
 
-- **Ember (P1):** A/D move · W jump · S block · F jab · G roundhouse · T fireball
-- **Frost (P2):** ←/→ move · ↑ jump · ↓ block · K jab · L roundhouse · ; fireball
-- **Mouse / Space / Enter:** start and restart. **P** pauses.
+On the title screen pick a mode with ↑/↓ (or W/S), Space or click to
+start:
+
+- **1 player vs CPU — Easy / Medium / Hard:** you are Ember (A/D move ·
+  W jump · S block · F jab · G roundhouse · T fireball) against a CPU
+  Frost that closes in, blocks, throws fireballs and chains combos. Hard
+  reacts fast and punishes whiffs; Easy hesitates and wastes meter.
+- **2 players — Versus:** Ember as above; Frost with ←/→ move · ↑ jump ·
+  ↓ block · K jab · L roundhouse · ; fireball.
+
+**P** pauses. While the title is up, two CPUs fight behind the menu
+(attract mode) — the demo never stops until you take over.
 
 First to 2 rounds takes the match. Jab is fast and short, roundhouse is
 slow, long and heavy, fireball costs 25 meter (meter builds when you hit,
-get hit, or block). Blocking cuts damage to a chip. A round ends on a KO
-or on the 60-second timer (the healthier fighter takes it).
+get hit, or block). Blocking cuts damage to a chip. Hits freeze the
+fight for a beat (hit-stop), a chain of hits counts as a combo, and the
+KO blow plays in slow motion. A round ends on a KO or on the 60-second
+timer (the healthier fighter takes it).
 
 ## Layout
 
@@ -32,9 +43,11 @@ or on the 60-second timer (the healthier fighter takes it).
   `/output/dossier.json` with the vendored `vendor/makefun-game.ts`.
 - `game/index.html` — the page; `game/src/` holds the game, one job per file:
   - `config.js` — tuning, palette, fighter and move definitions
-  - `world.js` — rules: fighters, physics, combat, projectiles, rounds
-  - `render.js` — canvas drawing: arena, fighters, HUD, panels
-  - `input.js` — keyboard and mouse for both players
+  - `world.js` — rules: fighters, physics, combat, projectiles, rounds,
+    combos, hit-stop and KO slow motion
+  - `render.js` — canvas drawing: arena, fighters, HUD, panels, title menu
+  - `ai.js` — the CPU opponent (Easy / Medium / Hard) and the attract mode
+  - `input.js` — keyboard and mouse for both players, plus menu navigation
   - `audio.js` — synthesised Web Audio sound effects, no assets
   - `shots.js` — the `?shot=start|play|end` screenshot scenes (real rules,
     autopilot, seeded so the same seed always gives the same frame)
