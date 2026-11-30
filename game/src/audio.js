@@ -85,5 +85,21 @@ export function createAudio() {
       tone(523, 0.1, 'square', 0.3);
       setTimeout(() => tone(784, 0.16, 'square', 0.3), 110);
     },
+    select() {
+      tone(660, 0.05, 'square', 0.18);
+    },
+    confirm() {
+      tone(523, 0.07, 'square', 0.25);
+      setTimeout(() => tone(784, 0.1, 'square', 0.25), 70);
+    },
+    combo(count) {
+      const base = 523 + Math.min(count, 6) * 60;
+      tone(base, 0.08, 'square', 0.25);
+      setTimeout(() => tone(base * 1.25, 0.1, 'square', 0.25), 70);
+    },
+    win() {
+      const notes = [523, 659, 784, 1047];
+      notes.forEach((freq, i) => setTimeout(() => tone(freq, 0.16, 'square', 0.28), i * 120));
+    },
   };
 }

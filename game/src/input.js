@@ -9,6 +9,8 @@
 
 export const ACTION_CONFIRM = 1;
 export const ACTION_PAUSE = 2;
+export const ACTION_UP = 4;
+export const ACTION_DOWN = 8;
 
 const P1_LEFT = new Set(['KeyA']);
 const P1_RIGHT = new Set(['KeyD']);
@@ -28,6 +30,8 @@ const P2_FIRE = new Set(['Semicolon']);
 
 const CONFIRM = new Set(['Space', 'Enter']);
 const PAUSE = new Set(['KeyP', 'Escape']);
+const MENU_UP = new Set(['ArrowUp', 'KeyW']);
+const MENU_DOWN = new Set(['ArrowDown', 'KeyS']);
 
 function blank() {
   return { left: false, right: false, jump: false, block: false, jab: false, kick: false, fire: false };
@@ -37,6 +41,7 @@ export function createInput(target) {
   const p1 = blank();
   const p2 = blank();
   let actions = 0;
+  const clicks = [];
 
   window.addEventListener('keydown', (event) => {
     const code = event.code;
@@ -50,6 +55,10 @@ export function createInput(target) {
       event.preventDefault();
       return;
     }
+    // Menu keys double as fighter keys; on the title screen they move the
+    // selection, in a fight they are jump/block as usual.
+    if (MENU_UP.has(code) && !event.repeat) actions |= ACTION_UP;
+    if (MENU_DOWN.has(code) && !event.repeat) actions |= ACTION_DOWN;
     const p = P1_LEFT.has(code) || P1_RIGHT.has(code) || P1_JUMP.has(code) || P1_BLOCK.has(code)
       || P1_JAB.has(code) || P1_KICK.has(code) || P1_FIRE.has(code) ? p1
       : P2_LEFT.has(code) || P2_RIGHT.has(code) || P2_JUMP.has(code) || P2_BLOCK.has(code)
@@ -88,8 +97,9 @@ export function createInput(target) {
     }
   });
 
-  target.addEventListener('pointerdown', () => {
+  target.addEventListener('pointerdown', (event) => {
     actions |= ACTION_CONFIRM;
+    clicks.push({ x: event.clientX, y: event.clientY });
   });
 
   function read(held) {
@@ -114,6 +124,12 @@ export function createInput(target) {
     takeActions() {
       const taken = actions;
       actions = 0;
+      return taken;
+    },
+    /** Click positions since the last call, in CSS pixels, then cleared. */
+    takeClicks() {
+      const taken = clicks.slice();
+      clicks.length = 0;
       return taken;
     },
   };

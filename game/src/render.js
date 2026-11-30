@@ -4,7 +4,7 @@
 // characters — Ember in flame reds, Frost in ice blues — with walk, jump,
 // block, jab, kick, hit and KO poses, plus hit sparks, floating damage
 // numbers, a sunset arena and the full HUD (health, meter, timer, rounds).
-import { FIELD, FIGHTERS, FIGHTER, FONT, MOVES, PALETTE } from './config.js';
+import { FIELD, FIGHTERS, FIGHTER, FONT, MOVES, PALETTE, ROUNDS_TO_WIN } from './config.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -13,6 +13,41 @@ export const SCREEN_OVER = 'over';
 
 /** The panel's width; its height grows with its lines. */
 const PANEL = { width: 900, top: 150, line: 36, bottom: 76 };
+
+/** The title menu: pick a mode, then confirm. Exported so main.js can hit-test clicks. */
+export const MENU_ITEMS = [
+  { label: '1 PLAYER vs CPU — EASY', mode: 'cpu', difficulty: 'easy' },
+  { label: '1 PLAYER vs CPU — MEDIUM', mode: 'cpu', difficulty: 'medium' },
+  { label: '1 PLAYER vs CPU — HARD', mode: 'cpu', difficulty: 'hard' },
+  { label: '2 PLAYERS — VERSUS', mode: 'versus', difficulty: null },
+];
+
+/** Geometry of the title menu panel, shared by its drawing and its click test.
+ *  The panel sits at the top so the attract fight stays visible below it. */
+function titleMenuGeometry() {
+  const width = PANEL.width;
+  const x = (FIELD.width - width) / 2;
+  const itemsTop = 150;
+  const itemHeight = 40;
+  const height = itemsTop + MENU_ITEMS.length * itemHeight + 12 + 2 * 24 + 30 + 52;
+  const y = 20;
+  return { x, y, width, height, itemsTop, itemHeight };
+}
+
+/** Which menu item (0-based) the logical point (x, y) falls on, or -1. */
+export function titleMenuHit(x, y) {
+  const g = titleMenuGeometry();
+  if (x < g.x || x > g.x + g.width) return -1;
+  const rel = y - g.y - g.itemsTop;
+  if (rel < 0 || rel >= MENU_ITEMS.length * g.itemHeight) return -1;
+  return Math.floor(rel / g.itemHeight);
+}
+
+/** A stable 0..1 hash of one integer, for ambient particles that need no state. */
+function hash1(n) {
+  const s = Math.sin(n * 127.1) * 43758.5453;
+  return s - Math.floor(s);
+}
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -57,6 +92,29 @@ export function createRenderer(canvas) {
     sky.addColorStop(1, PALETTE.skyLow);
     context.fillStyle = sky;
     context.fillRect(0, 0, FIELD.width, FIELD.groundY);
+    // Drifting clouds, rising embers on Ember's side, falling snow on
+    // Frost's side — all a pure function of the clock, so no state needed.
+    context.fillStyle = 'rgba(245, 238, 221, 0.05)';
+    for (let i = 0; i < 3; i += 1) {
+      const cx = ((state.elapsed * (8 + i * 4) + i * 470) % 1500) - 110;
+      const cy = 96 + i * 64;
+      context.beginPath();
+      context.ellipse(cx, cy, 120, 22, 0, 0, Math.PI * 2);
+      context.ellipse(cx + 70, cy + 8, 80, 16, 0, 0, Math.PI * 2);
+      context.fill();
+    }
+    for (let i = 0; i < 24; i += 1) {
+      const ey = FIELD.groundY - ((state.elapsed * 34 + i * 97) % 480);
+      const ex = 60 + hash1(i) * 540 + Math.sin(state.elapsed * 1.4 + i) * 9;
+      context.globalAlpha = 0.25 + hash1(i + 50) * 0.45;
+      context.fillStyle = '#ff9a3d';
+      context.fillRect(ex, ey, 3, 3);
+      const sy = 60 + ((state.elapsed * 26 + i * 113) % 480);
+      const sx = 680 + hash1(i + 100) * 540 + Math.sin(state.elapsed * 0.8 + i * 2) * 10;
+      context.fillStyle = '#cfe9ff';
+      context.fillRect(sx, sy, 2.5, 2.5);
+    }
+    context.globalAlpha = 1;
     // Low sun and its glow.
     const glow = context.createRadialGradient(640, 470, 10, 640, 470, 260);
     glow.addColorStop(0, 'rgba(255, 154, 61, 0.85)');
@@ -114,23 +172,28 @@ export function createRenderer(canvas) {
     const jabExt = attacking && attack.key === 'jab' ? Math.min(1, Math.max(0, (attack.t - attack.move.startup) / attack.move.active)) * MOVES.jab.reach * 0.7 : 0;
     const kickExt = attacking && attack.key === 'kick' ? Math.min(1, Math.max(0, (attack.t - attack.move.startup) / attack.move.active)) * MOVES.kick.reach * 0.75 : 0;
     const firePose = attacking && attack.key === 'fireball';
-    const lean = f.state === 'hit' ? -0.22 : attacking && attack.key === 'kick' ? 0.18 : 0;
+    let lean = f.state === 'hit' ? -0.22 : 0;
+    if (attacking && attack.key === 'kick') lean = attack.t < attack.move.startup ? -0.15 : 0.18;
+    const jumping = f.state === 'jump' && !f.onGround;
 
     ctx.rotate(lean);
-    // Back leg.
+    // Back leg (tucked while airborne).
     ctx.strokeStyle = def.dark;
     ctx.lineWidth = 9;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(-6, -52 + bob);
-    ctx.lineTo(-12 - walkSwing, 0);
+    ctx.lineTo(jumping ? -16 : -12 - walkSwing, jumping ? -16 : 0);
     ctx.stroke();
-    // Front leg (kicking leg extends).
+    // Front leg (kicking leg extends; tucked while airborne).
     ctx.strokeStyle = def.color;
     ctx.beginPath();
     if (kickExt > 0) {
       ctx.moveTo(6, -52 + bob);
       ctx.lineTo(10 + kickExt, -46);
+    } else if (jumping) {
+      ctx.moveTo(6, -52 + bob);
+      ctx.lineTo(16, -16);
     } else {
       ctx.moveTo(6, -52 + bob);
       ctx.lineTo(12 + walkSwing, 0);
@@ -149,7 +212,8 @@ export function createRenderer(canvas) {
     ctx.moveTo(-10, -92 + bob);
     ctx.lineTo(-24, -66 + bob);
     ctx.stroke();
-    // Front arm: jab extends, fireball charges both hands forward, block raises it.
+    // Front arm: jab extends, fireball charges both hands forward, block raises it,
+    // a match winner throws it up.
     ctx.strokeStyle = f.flash > 0 ? '#ffffff' : def.glow;
     ctx.beginPath();
     if (jabExt > 0) {
@@ -161,6 +225,9 @@ export function createRenderer(canvas) {
     } else if (f.state === 'block') {
       ctx.moveTo(10, -92 + bob);
       ctx.lineTo(26, -104 + bob);
+    } else if (f.state === 'win') {
+      ctx.moveTo(10, -92 + bob);
+      ctx.lineTo(30, -142 + bob);
     } else {
       ctx.moveTo(10, -92 + bob);
       ctx.lineTo(24, -68 + bob + walkSwing * 0.4);
@@ -298,6 +365,14 @@ export function createRenderer(canvas) {
       context.fill();
     }
     text(`ROUND ${state.round}`, FIELD.width / 2, 112, 18, PALETTE.muted, 'center', 700);
+    // Combo counter: a running chain of 2+ hits, big and on the attacker's side.
+    if (state.combo.count >= 2 && state.combo.timer > 0) {
+      const left = state.combo.attacker === 0;
+      context.globalAlpha = Math.min(1, state.combo.timer / 0.3);
+      text(`${state.combo.count} HITS!`, left ? 330 : FIELD.width - 330, 210, 46, PALETTE.meter, 'center', 900);
+      text('COMBO', left ? 330 : FIELD.width - 330, 238, 20, PALETTE.text, 'center', 800);
+      context.globalAlpha = 1;
+    }
   }
 
   function drawPanel(title, lines, prompt) {
@@ -327,16 +402,49 @@ export function createRenderer(canvas) {
     if (small) text(small, FIELD.width / 2, 350, 26, PALETTE.meter, 'center', 700);
   }
 
-  const TITLE_LINES = [
-    'Two fighters. One arena. First to 2 rounds takes the match.',
-    'EMBER (P1): A/D move · W jump · S block · F jab · G roundhouse · T fireball',
-    'FROST (P2): ←/→ move · ↑ jump · ↓ block · K jab · L roundhouse · ; fireball',
-    'Jab is fast and short. Roundhouse is slow, long and heavy.',
-    'Fireball costs 25 meter. Block to cut damage. P pauses.',
+  const TITLE_CONTROLS = [
+    'P1 EMBER: A/D move · W jump · S block · F jab · G roundhouse · T fireball',
+    'P2 FROST: ←/→ move · ↑ jump · ↓ block · K jab · L roundhouse · ; fireball',
   ];
 
-  /** Paint one frame: arena, fighters, HUD or a panel for the screen. */
-  function draw(state, screen, record) {
+  /** The title screen: mode menu over the attract fight behind it. */
+  function drawTitleMenu(state, selection, record) {
+    const g = titleMenuGeometry();
+    context.fillStyle = 'rgba(10, 6, 18, 0.35)';
+    context.fillRect(0, 0, FIELD.width, FIELD.height);
+    context.fillStyle = 'rgba(23, 16, 34, 0.92)';
+    roundRect(context, g.x, g.y, g.width, g.height, 14);
+    context.fill();
+    context.strokeStyle = PALETTE.panelEdge;
+    context.lineWidth = 2;
+    roundRect(context, g.x, g.y, g.width, g.height, 14);
+    context.stroke();
+    context.textBaseline = 'alphabetic';
+    text('EMBER CLASH', FIELD.width / 2, g.y + 70, 52, PALETTE.text, 'center', 800);
+    text('Two fighters. One arena. First to 2 rounds takes the match.', FIELD.width / 2, g.y + 104, 21, PALETTE.muted, 'center');
+    for (let i = 0; i < MENU_ITEMS.length; i += 1) {
+      const itemTop = g.y + g.itemsTop + i * g.itemHeight;
+      const selected = i === selection;
+      if (selected) {
+        context.fillStyle = 'rgba(255, 210, 61, 0.16)';
+        roundRect(context, g.x + 60, itemTop + 2, g.width - 120, g.itemHeight - 4, 8);
+        context.fill();
+        text('▶  ' + MENU_ITEMS[i].label, FIELD.width / 2, itemTop + 28, 24, PALETTE.meter, 'center', 800);
+      } else {
+        text(MENU_ITEMS[i].label, FIELD.width / 2, itemTop + 28, 22, PALETTE.muted, 'center', 700);
+      }
+    }
+    const controlsY = g.y + g.itemsTop + MENU_ITEMS.length * g.itemHeight + 12;
+    text(TITLE_CONTROLS[0], FIELD.width / 2, controlsY + 22, 19, PALETTE.muted, 'center');
+    text(TITLE_CONTROLS[1], FIELD.width / 2, controlsY + 46, 19, PALETTE.muted, 'center');
+    text('↑/↓ or W/S to choose · Space or click to start · P pauses', FIELD.width / 2, controlsY + 78, 19, PALETTE.meter, 'center', 700);
+    if (record) text(`Match record — ${record}`, FIELD.width / 2, g.y + g.height - 14, 18, PALETTE.muted, 'center');
+    else text('A CPU demo is playing behind this menu.', FIELD.width / 2, g.y + g.height - 14, 18, PALETTE.muted, 'center');
+  }
+
+  /** Paint one frame: arena, fighters, HUD or a panel for the screen.
+   *  `ui` carries title-menu state ({ selection }) when the caller has it. */
+  function draw(state, screen, record, ui) {
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = PALETTE.backdrop;
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -347,13 +455,19 @@ export function createRenderer(canvas) {
     for (const f of state.fighters) drawFighter(f, state.elapsed);
     drawProjectiles(state);
     drawParticles(state);
+    // White flash on the KO blow, fading fast.
+    if (state.koFlash > 0) {
+      context.fillStyle = `rgba(255, 255, 255, ${(state.koFlash / 0.3) * 0.45})`;
+      context.fillRect(0, 0, FIELD.width, FIELD.height);
+    }
     if (screen === SCREEN_TITLE) {
-      drawPanel('EMBER CLASH', TITLE_LINES, record ? `Match record — ${record}` : 'Press Space or click to start');
+      drawTitleMenu(state, ui && Number.isInteger(ui.selection) ? ui.selection : 1, record);
       return;
     }
     drawHud(state);
     if (state.phase === 'intro') {
-      drawBanner(`ROUND ${state.round}`, state.phaseT < 0.7 ? 'Get ready…' : 'FIGHT!');
+      const finalRound = state.round >= 3 || state.wins[0] >= ROUNDS_TO_WIN - 1 || state.wins[1] >= ROUNDS_TO_WIN - 1;
+      drawBanner(`ROUND ${state.round}`, state.phaseT < 0.7 ? (finalRound ? 'FINAL ROUND — get ready…' : 'Get ready…') : 'FIGHT!');
     } else if (state.phase === 'roundEnd') {
       const w = state.roundWinner;
       if (w >= 0) drawBanner('K.O.!', `${FIGHTERS[w].name} takes round ${state.round}`);
@@ -372,5 +486,15 @@ export function createRenderer(canvas) {
 
   resize();
   window.addEventListener('resize', resize);
-  return { draw };
+  return {
+    draw,
+    /** Canvas client (CSS pixel) coordinates to 1280x720 logical ones. */
+    toLogical(clientX, clientY) {
+      const ratio = window.devicePixelRatio || 1;
+      return {
+        x: (clientX * ratio - view.x) / view.scale,
+        y: (clientY * ratio - view.y) / view.scale,
+      };
+    },
+  };
 }

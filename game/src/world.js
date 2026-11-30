@@ -13,6 +13,7 @@ export const EVENT_FIREBALL = 4;
 export const EVENT_KO = 8;
 export const EVENT_ROUND_END = 16;
 export const EVENT_MATCH_END = 32;
+export const EVENT_COMBO = 64;
 
 const PHASE_INTRO = 'intro';
 const PHASE_FIGHT = 'fight';
@@ -49,6 +50,13 @@ export function createWorld(random) {
     matchWinner: -1,
     shake: 0,
     elapsed: 0,
+    // Juice the renderer reads: a running combo (attacker, hit count,
+    // seconds left to extend it), hit-stop freeze, KO slow motion and a
+    // white flash on the KO blow.
+    combo: { attacker: -1, count: 0, timer: 0 },
+    hitStop: 0,
+    slowmo: 0,
+    koFlash: 0,
   };
 
   function makeFighter(index) {
@@ -139,6 +147,12 @@ export function createWorld(random) {
     state.matchWinner = -1;
     state.shake = 0;
     state.elapsed = 0;
+    state.combo.attacker = -1;
+    state.combo.count = 0;
+    state.combo.timer = 0;
+    state.hitStop = 0;
+    state.slowmo = 0;
+    state.koFlash = 0;
     placeFighters();
   }
 
@@ -166,6 +180,21 @@ export function createWorld(random) {
       defender.vx = attacker.facing * 60;
       return EVENT_BLOCK;
     }
+    // A clean hit: freeze the fight for a beat (hit-stop), and extend the
+    // attacker's combo if the last hit was recent and by the same fighter.
+    state.hitStop = Math.max(state.hitStop, move.damage >= 12 ? 0.09 : 0.06);
+    let event = EVENT_HIT;
+    if (state.combo.attacker === attacker.index && state.combo.timer > 0) {
+      state.combo.count += 1;
+    } else {
+      state.combo.attacker = attacker.index;
+      state.combo.count = 1;
+    }
+    state.combo.timer = 1.1;
+    if (state.combo.count >= 2) {
+      floatText(attacker.x + FIGHTER.width / 2, attacker.y - 24, `${state.combo.count} HITS!`, '#ffd23d');
+      event |= EVENT_COMBO;
+    }
     defender.state = 'hit';
     defender.stateT = 0;
     defender.attack = null;
@@ -173,8 +202,16 @@ export function createWorld(random) {
     defender.vx = attacker.facing * move.knockback;
     defender.vy = -40;
     state.shake = Math.max(state.shake, move.damage >= 12 ? 7 : 4);
-    if (defender.health <= 0) return EVENT_HIT | EVENT_KO;
-    return EVENT_HIT;
+    if (defender.health <= 0) {
+      // The KO blow: a bigger burst, a white flash, a hard shake and slow
+      // motion while the round winds down.
+      state.slowmo = 1.2;
+      state.koFlash = 0.3;
+      state.shake = 12;
+      burst(hitX, hitY, '#ffffff', 26, 460);
+      return event | EVENT_KO;
+    }
+    return event;
   }
 
   function attackHitbox(f) {
@@ -355,6 +392,26 @@ export function createWorld(random) {
   function step(dt, inputs) {
     let events = 0;
     state.elapsed += dt;
+    // Hit-stop: the fight freezes for a beat after a clean hit (particles
+    // keep flying, the timer and the phases do not advance).
+    if (state.hitStop > 0) {
+      state.hitStop -= dt;
+      updateParticles(dt);
+      return events;
+    }
+    // KO slow motion: the round's end plays at a third of the speed.
+    if (state.slowmo > 0) {
+      state.slowmo -= dt;
+      dt *= 0.35;
+    }
+    if (state.koFlash > 0) state.koFlash = Math.max(0, state.koFlash - dt);
+    if (state.combo.timer > 0) {
+      state.combo.timer -= dt;
+      if (state.combo.timer <= 0) {
+        state.combo.attacker = -1;
+        state.combo.count = 0;
+      }
+    }
     state.phaseT += dt;
     updateParticles(dt);
 
@@ -369,6 +426,7 @@ export function createWorld(random) {
       if (state.phaseT >= ROUND_END_SECONDS) {
         if (state.wins[0] >= ROUNDS_TO_WIN || state.wins[1] >= ROUNDS_TO_WIN) {
           state.matchWinner = state.wins[0] > state.wins[1] ? 0 : 1;
+          fighters[state.matchWinner].state = 'win';
           state.phase = PHASE_MATCH_END;
           state.phaseT = 0;
           return events | EVENT_MATCH_END;
